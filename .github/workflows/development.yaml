@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: Setup Golang
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 1.26.12
       - name: Setup workspace
@@ -38,10 +38,10 @@ jobs:
       - name: Create dedicated docker buildx builder instance
         run: docker buildx create --driver=docker-container --name container --use
       - name: Build binaries
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
           distribution: goreleaser
-          version: 2.17.0
+          version: v2.20.6
           args: release --verbose --snapshot --clean
         env:
           GO_VERSION: 1.26.12
