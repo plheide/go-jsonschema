@@ -19,7 +19,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+  # A pull request's newer push cancels its older run. Other runs are grouped
+  # by ref and commit, so that a run or rerun for one commit never cancels the
+  # run for another, such as the run for main's head before a tag.
+  group: >-
+    ${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+    @ ${{ github.event_name == 'pull_request' && 'latest' || github.sha }}
   cancel-in-progress: true
 jobs:
   govulncheck:
