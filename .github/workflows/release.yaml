@@ -32,12 +32,22 @@ jobs:
           go-version: 1.26.12
       - name: Setup workspace
         run: cp go.work.dist go.work
-      # Nothing ships with a vulnerability, of the standard library or of a
-      # dependency, that the code calls: govulncheck fails on those only.
+      # No archive or image is built from code that reaches a known
+      # vulnerability, of the standard library or of a module: govulncheck
+      # fails on those only. It checks each GOOS/GOARCH pair .goreleaser.yaml
+      # builds, since a vulnerability can sit in code that only one of them
+      # compiles. This gate can't stop `go install` of the tag, which is
+      # public by now: govulncheck.yaml checks every push to main, so check
+      # its run on a commit before tagging it.
       - name: Check for vulnerabilities
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          govulncheck="$(go env GOPATH)/bin/govulncheck"
+          for target in linux/amd64 linux/arm64 linux/386 \
+            windows/amd64 windows/arm64 windows/386 darwin/amd64 darwin/arm64; do
+            echo "govulncheck for ${target}"
+            GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 "${govulncheck}" ./...
+          done
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:

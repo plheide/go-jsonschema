@@ -1,6 +1,12 @@
 ---
 name: govulncheck
 on:
+  # Every push to main, so that the commit a release is tagged on has a
+  # result before the tag makes it public: the release gate can't stop
+  # `go install` of a tag.
+  push:
+    branches:
+      - main
   schedule:
     # Weekly, so that a vulnerability disclosed between releases, such as one
     # in a Go release past its support, fails a run on main, which opens an
@@ -37,24 +43,52 @@ jobs:
         shell: bash
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck="$(go env GOPATH)/bin/govulncheck"
+          out="${RUNNER_TEMP}/govulncheck.txt"
+          : > "${out}"
           status=0
-          "$(go env GOPATH)/bin/govulncheck" ./... > "${RUNNER_TEMP}/govulncheck.txt" 2>&1 || status=$?
-          cat "${RUNNER_TEMP}/govulncheck.txt"
-          # Each vulnerability's entry, up to its example traces, and the summary.
+          # The GOOS/GOARCH pairs .goreleaser.yaml builds. govulncheck checks
+          # only the code one pair compiles, and a vulnerability can sit in
+          # code that only a windows or darwin build compiles.
+          for target in linux/amd64 linux/arm64 linux/386 \
+            windows/amd64 windows/arm64 windows/386 darwin/amd64 darwin/arm64; do
+            echo "== ${target}" >> "${out}"
+            GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 "${govulncheck}" ./... >> "${out}" 2>&1 || status=$?
+          done
+          cat "${out}"
+          # Each vulnerability's entry, up to its example traces, once, with
+          # the targets it was found for.
           {
             echo "findings<<GOVULNCHECK_EOF"
-            awk '/^Vulnerability #/ { p = 1 } /Example traces found:/ { p = 0 } p; /^Your code is affected/' \
-              "${RUNNER_TEMP}/govulncheck.txt"
+            awk '
+              /^== / { target = substr($0, 4); next }
+              /^Vulnerability #/ {
+                id = $3
+                if (id in targets) { targets[id] = targets[id] ", " target; p = 0; next }
+                targets[id] = target; order[++n] = id; p = 1
+              }
+              /Example traces found:/ { p = 0 }
+              p { entry[id] = entry[id] $0 "\n" }
+              END {
+                for (i = 1; i <= n; i++) {
+                  id = order[i]
+                  printf "%s%s  Targets: %s\n", (i > 1 ? "\n" : ""), entry[id], targets[id]
+                }
+              }
+            ' "${out}"
             echo "GOVULNCHECK_EOF"
           } >> "${GITHUB_OUTPUT}"
           exit "${status}"
-  # A run on main, scheduled or by hand, keeps one issue open while govulncheck
-  # fails there, and closes it once it passes again.
+  # A run on main, on a push, scheduled or by hand, keeps one issue open while
+  # govulncheck fails there, and closes it once it passes again. Only a run of
+  # main's current commit changes the issue, so a rerun of an older run can't
+  # close it while main still fails.
   report:
     needs: govulncheck
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
+      contents: read
       issues: write
     steps:
       - name: Open, update or close the issue
@@ -66,6 +100,11 @@ jobs:
           FINDINGS: ${{ needs.govulncheck.outputs.findings }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          head=$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)
+          if [ "${head}" != "${GITHUB_SHA}" ]; then
+            echo "This run checked ${GITHUB_SHA}, but main is at ${head} now; leaving the issue alone."
+            exit 0
+          fi
           title="govulncheck fails on main"
           number=$(gh issue list --state open --label security --limit 500 --json number,title \
             --jq "map(select(.title == \"${title}\")) | .[0].number // empty")
