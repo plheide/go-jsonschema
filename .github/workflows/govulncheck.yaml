@@ -3,14 +3,23 @@ name: govulncheck
 on:
   schedule:
     # Weekly, so that a vulnerability disclosed between releases, such as one
-    # in a Go release past its support, fails a run on main.
+    # in a Go release past its support, fails a run on main, which opens an
+    # issue.
     - cron: "17 6 * * 1"
+  # Each pull request too, so that one that brings in a vulnerable module, or
+  # moves the Go toolchain, is checked before it is merged.
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+  cancel-in-progress: true
 jobs:
   govulncheck:
     runs-on: ubuntu-24.04
+    outputs:
+      findings: ${{ steps.check.outputs.findings }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,6 +33,58 @@ jobs:
       - name: Setup workspace
         run: cp go.work.dist go.work
       - name: Check for vulnerabilities
+        id: check
+        shell: bash
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          status=0
+          "$(go env GOPATH)/bin/govulncheck" ./... > "${RUNNER_TEMP}/govulncheck.txt" 2>&1 || status=$?
+          cat "${RUNNER_TEMP}/govulncheck.txt"
+          # Each vulnerability's entry, up to its example traces, and the summary.
+          {
+            echo "findings<<GOVULNCHECK_EOF"
+            awk '/^Vulnerability #/ { p = 1 } /Example traces found:/ { p = 0 } p; /^Your code is affected/' \
+              "${RUNNER_TEMP}/govulncheck.txt"
+            echo "GOVULNCHECK_EOF"
+          } >> "${GITHUB_OUTPUT}"
+          exit "${status}"
+  # A run on main, scheduled or by hand, keeps one issue open while govulncheck
+  # fails there, and closes it once it passes again.
+  report:
+    needs: govulncheck
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.govulncheck.result }}
+          FINDINGS: ${{ needs.govulncheck.outputs.findings }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="govulncheck fails on main"
+          number=$(gh issue list --state open --label security --limit 500 --json number,title \
+            --jq "map(select(.title == \"${title}\")) | .[0].number // empty")
+          case "${RESULT}" in
+            failure)
+              fence=$(printf '\140\140\140')
+              body=$(printf 'govulncheck failed on main: %s\n\n%s\n%s\n%s\n\n%s' "${RUN_URL}" "${fence}" \
+                "${FINDINGS:-No findings were parsed; the run has the output.}" "${fence}" \
+                "A Go patch release usually fixes a standard library finding, and Renovate opens its Go toolchain pull request as soon as one is out.")
+              if [ -n "${number}" ]; then
+                gh issue comment "${number}" --body "${body}"
+              else
+                gh label create security --color B60205 --description "Security findings" --force
+                gh issue create --title "${title}" --label security --body "${body}"
+              fi
+              ;;
+            success)
+              if [ -n "${number}" ]; then
+                gh issue close "${number}" --comment "govulncheck passes on main again: ${RUN_URL}"
+              fi
+              ;;
+          esac
