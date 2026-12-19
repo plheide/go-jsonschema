@@ -8,6 +8,9 @@ builds:
   - main: main.go
     env:
       - CGO_ENABLED=0
+    # With goreleaser's default goarch (amd64, arm64, 386; no darwin/386),
+    # these build 8 GOOS/GOARCH pairs. govulncheck.yaml, release.yaml and
+    # prerelease.yaml check the same 8; change them together.
     goos:
       - linux
       - windows
