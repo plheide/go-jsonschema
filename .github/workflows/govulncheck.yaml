@@ -40,10 +40,11 @@ jobs:
           status=0
           "$(go env GOPATH)/bin/govulncheck" ./... > "${RUNNER_TEMP}/govulncheck.txt" 2>&1 || status=$?
           cat "${RUNNER_TEMP}/govulncheck.txt"
+          # Each vulnerability's entry, up to its example traces, and the summary.
           {
             echo "findings<<GOVULNCHECK_EOF"
-            grep -E '^Vulnerability #|^    (More info|Found in|Fixed in):|^Your code is affected' \
-              "${RUNNER_TEMP}/govulncheck.txt" || true
+            awk '/^Vulnerability #/ { p = 1 } /Example traces found:/ { p = 0 } p; /^Your code is affected/' \
+              "${RUNNER_TEMP}/govulncheck.txt"
             echo "GOVULNCHECK_EOF"
           } >> "${GITHUB_OUTPUT}"
           exit "${status}"
@@ -66,7 +67,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="govulncheck fails on main"
-          number=$(gh issue list --state open --label security --json number,title \
+          number=$(gh issue list --state open --label security --limit 500 --json number,title \
             --jq "map(select(.title == \"${title}\")) | .[0].number // empty")
           case "${RESULT}" in
             failure)
