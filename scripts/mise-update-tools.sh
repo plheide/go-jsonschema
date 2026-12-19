@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2312
 
 set -e
 set -o errexit -o nounset

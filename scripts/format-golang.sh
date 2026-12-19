@@ -3,6 +3,7 @@
 set -e
 set -o errexit -o nounset
 
+# shellcheck disable=SC2312 # A failing find leaves files unformatted, which the lint run then reports.
 GOFILES=$(find . -name "*.go" -type f -not -path './vendor/*' -not -path './tests/data/*' | sed 's/^\.\///g')
 
 echo "formatting with gofmt.."

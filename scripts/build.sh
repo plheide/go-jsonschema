@@ -3,7 +3,7 @@
 set -e
 set -o errexit -o nounset
 
-GO_VERSION=$(go version | cut -d ' ' -f 3)
+GO_VERSION=$(go env GOVERSION)
 
 export GO_VERSION
 

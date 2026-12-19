@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
 set -e
 set -o errexit -o nounset
@@ -6,7 +6,7 @@ set -o errexit -o nounset
 OS="$(uname -s)"
 
 export _BIN_OPEN="open"
-if [[ "${OS}" = "Linux" ]]; then
+if [[ "${OS}" == "Linux" ]]; then
   _BIN_OPEN="xdg-open"
 fi
 
