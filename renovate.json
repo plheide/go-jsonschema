@@ -1,25 +1,81 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:base"
-  ],
+  "extends": ["config:recommended"],
+  "forkProcessing": "enabled",
+  "automerge": false,
+  "ignorePaths": ["**/node_modules/**", "tests/data/**", "tests/testdata/**"],
   "constraints": {
-    "go": "1.25"
+    "go": "1.26"
   },
+  "schedule": ["before 9am on monday"],
   "packageRules": [
     {
-      "description": "Update all dependencies up to the minor release level",
-      "matchUpdateTypes": [
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "automerge": true
+      "description": "The tests module points at the fork and its helper module through replace directives, so their versions in go.mod are placeholders.",
+      "matchPackageNames": ["github.com/plheide/go-jsonschema", "github.com/plheide/go-jsonschema/**"],
+      "enabled": false
     },
     {
-      "matchPackageNames": ["golang"],
+      "description": "go.mod's go line stays upstream's, as FORK.md says; its toolchain line carries the fork's Go.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "enabled": false
+    },
+    {
+      "description": "Go stays on its minor version until a deliberate change moves it.",
+      "matchDepNames": ["go", "golang"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
+    },
+    {
+      "description": "A Go patch release, which is how the standard library's security fixes ship, moves every pin of Go in one pull request, as soon as it is out.",
+      "matchDepNames": ["go", "golang"],
+      "groupName": "Go toolchain",
+      "schedule": ["at any time"]
+    },
+    {
+      "description": "The workflows' actions are pinned by digest; their updates come together.",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["!go", "!ubuntu"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "golangci-lint is pinned in mise.toml, the development workflow and the tools script, which must agree, or local lint and CI lint differ.",
+      "matchDepNames": ["golangci-lint"],
+      "groupName": "golangci-lint"
+    },
+    {
+      "description": "The other tools mise.toml pins come together.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["!golang", "!golangci-lint"],
+      "groupName": "Dev tools"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Go pins that no built-in manager reads: GO_VERSION in the workflows, the Makefile's Docker image and go.work.dist's toolchain.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^Makefile$/", "/^go\\.work\\.dist$/"],
+      "matchStrings": [
+        "GO_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "_DOCKER_GOLANG_IMAGE=golang:(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "toolchain go(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "go",
+      "datasourceTemplate": "golang-version"
+    },
+    {
+      "customType": "regex",
+      "description": "golangci-lint pins beside mise.toml's: the development workflow's installer and the tools script.",
+      "managerFilePatterns": ["/^\\.github/workflows/development\\.yaml$/", "/^scripts/golang-install-tools\\.sh$/"],
+      "matchStrings": [
+        "golangci-lint/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/install\\.sh",
+        "install-golangci-lint\\.sh -b /usr/local/bin v(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "GOLANGCI_LINT_VERSION=\"v(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "golangci-lint",
+      "packageNameTemplate": "golangci/golangci-lint",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
     }
   ]
 }
