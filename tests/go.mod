@@ -8,7 +8,7 @@ replace (
 )
 
 require (
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/google/go-cmp v0.7.0
 	github.com/plheide/go-jsonschema v0.22.0
 	github.com/plheide/go-jsonschema/tests/helpers/other v0.0.0-20260228134922-cb7689305858
