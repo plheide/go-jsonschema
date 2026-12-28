@@ -34,14 +34,14 @@ jobs:
       - name: Run tests
         run: ./scripts/test.sh
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
       - name: Create dedicated docker buildx builder instance
         run: docker buildx create --driver=docker-container --name container --use
       - name: Build binaries
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
           distribution: goreleaser
-          version: v2.20.6
+          version: v2.20.7
           args: release --verbose --snapshot --clean
         env:
           GO_VERSION: 1.26.12
